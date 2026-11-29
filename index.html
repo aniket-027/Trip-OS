@@ -5333,6 +5333,274 @@
             if(container) showToast('Live Sync Connected! ✅', 'success');
         });
     </script>
+<!-- ================= FIREBASE AUTH + LIVE SYNC MODULE ================= -->
+<style>
+  #tripos-auth-overlay {
+    position: fixed; inset: 0; z-index: 99999;
+    background: rgba(245, 245, 247, 0.92);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  }
+  .tripos-auth-card {
+    width: 100%; max-width: 390px; background: #ffffff;
+    border: 1px solid rgba(226, 232, 240, 0.9); border-radius: 24px;
+    padding: 32px 28px; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+  }
+  .tripos-auth-badge {
+    display: inline-block; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    background: #eff6ff; color: #1d4ed8; padding: 5px 10px;
+    border-radius: 999px; margin-bottom: 12px;
+  }
+  .tripos-auth-card h2 {
+    margin: 0 0 6px; font-size: 22px; font-weight: 700;
+    color: #0f172a; letter-spacing: -0.02em;
+  }
+  .tripos-auth-card p {
+    margin: 0 0 22px; font-size: 13.5px; color: #64748b; line-height: 1.45;
+  }
+  .tripos-auth-label {
+    display: block; font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em;
+    color: #64748b; margin-bottom: 6px;
+  }
+  .tripos-auth-input {
+    width: 100%; box-sizing: border-box; padding: 11px 14px;
+    border: 1px solid #cbd5e1; border-radius: 12px; font-size: 14px;
+    color: #0f172a; margin-bottom: 14px; outline: none; transition: 0.15s;
+  }
+  .tripos-auth-input:focus {
+    border-color: #007AFF; box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.16);
+  }
+  .tripos-auth-btn {
+    width: 100%; padding: 12px; border: none; border-radius: 12px;
+    background: #007AFF; color: #fff; font-size: 14.5px; font-weight: 600;
+    cursor: pointer; transition: 0.15s; margin-top: 4px;
+  }
+  .tripos-auth-btn:hover { background: #0066d6; }
+  .tripos-auth-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .tripos-auth-err {
+    display: none; background: #fef2f2; color: #dc2626;
+    font-size: 12.5px; font-weight: 500; padding: 10px 12px;
+    border-radius: 10px; margin-bottom: 14px;
+  }
+  #tripos-cloud-pill {
+    position: fixed; bottom: 16px; right: 16px; z-index: 9998;
+    display: none; align-items: center; gap: 8px;
+    background: #ffffff; border: 1px solid #e2e8f0; border-radius: 999px;
+    padding: 7px 13px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-size: 12px; font-weight: 600; color: #334155;
+  }
+  #tripos-cloud-pill button {
+    border: none; background: #f1f5f9; color: #475569;
+    font-size: 11px; font-weight: 600; padding: 4px 9px;
+    border-radius: 999px; cursor: pointer;
+  }
+  #tripos-cloud-pill button:hover { background: #fee2e2; color: #dc2626; }
+</style>
 
+<div id="tripos-auth-overlay">
+  <div class="tripos-auth-card">
+    <span class="tripos-auth-badge">🔒 Private Cloud Sync</span>
+    <h2>Sign in to TripOS</h2>
+    <p>Enter your Firebase account to unlock your ledger and sync automatically across devices.</p>
+    <div id="tripos-auth-err" class="tripos-auth-err"></div>
+    <form id="tripos-auth-form">
+      <label class="tripos-auth-label" for="tripos-email">Email</label>
+      <input id="tripos-email" class="tripos-auth-input" type="email" required placeholder="you@example.com" autocomplete="email" />
+      <label class="tripos-auth-label" for="tripos-pass">Password</label>
+      <input id="tripos-pass" class="tripos-auth-input" type="password" required placeholder="••••••••" autocomplete="current-password" />
+      <button id="tripos-auth-submit" class="tripos-auth-btn" type="submit">Unlock &amp; Sync</button>
+    </form>
+  </div>
+</div>
+
+<div id="tripos-cloud-pill">
+  <span id="tripos-cloud-status">☁️ Cloud Synced</span>
+  <button id="tripos-logout-btn" type="button">Sign Out</button>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBzRuch9TWmBwdUJd28ZssiKw5PqsKshPE",
+    authDomain: "trip-planner-os.firebaseapp.com",
+    databaseURL: "https://trip-planner-os-default-rtdb.firebaseio.com",
+    projectId: "trip-planner-os",
+    storageBucket: "trip-planner-os.firebasestorage.app",
+    messagingSenderId: "73328597496",
+    appId: "1:73328597496:web:cefedd6661af6c1d475e0d",
+    measurementId: "G-V8SRLEWYVK"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getDatabase(app);
+
+  const SYNC_NODE = "tripos_cloud_sync";
+  const TS_KEY = "__tripos_sync_ts";
+  const CLIENT_ID = Math.random().toString(36).slice(2, 10);
+
+  const overlay = document.getElementById("tripos-auth-overlay");
+  const form = document.getElementById("tripos-auth-form");
+  const errBox = document.getElementById("tripos-auth-err");
+  const submitBtn = document.getElementById("tripos-auth-submit");
+  const pill = document.getElementById("tripos-cloud-pill");
+  const statusEl = document.getElementById("tripos-cloud-status");
+  const logoutBtn = document.getElementById("tripos-logout-btn");
+
+  let isApplyingRemote = false;
+  let currentUser = null;
+  let unsubscribeDb = null;
+  let pushTimer = null;
+
+  const isIgnoredKey = (k) => !k || k.startsWith("firebase:") || k.startsWith("__tripos_sync_");
+
+  function getLocalSnapshotString() {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!isIgnoredKey(k)) keys.push(k);
+    }
+    keys.sort();
+    const obj = {};
+    keys.forEach((k) => { obj[k] = localStorage.getItem(k); });
+    return JSON.stringify(obj);
+  }
+
+  function applyRemoteSnapshot(dataStr, updatedAt) {
+    isApplyingRemote = true;
+    try {
+      const incoming = JSON.parse(dataStr || "{}");
+      const existingKeys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!isIgnoredKey(k)) existingKeys.push(k);
+      }
+      existingKeys.forEach((k) => origRemoveItem.call(localStorage, k));
+      Object.entries(incoming).forEach(([k, v]) => origSetItem.call(localStorage, k, v));
+      origSetItem.call(localStorage, TS_KEY, String(updatedAt));
+    } finally {
+      isApplyingRemote = false;
+    }
+  }
+
+  async function pushLocalToCloud() {
+    if (!currentUser || isApplyingRemote) return;
+    statusEl.textContent = "🔄 Syncing...";
+    const now = Date.now();
+    origSetItem.call(localStorage, TS_KEY, String(now));
+    try {
+      await set(ref(db, SYNC_NODE), {
+        data: getLocalSnapshotString(),
+        updatedAt: now,
+        clientId: CLIENT_ID
+      });
+      statusEl.textContent = "☁️ Cloud Synced";
+    } catch (err) {
+      statusEl.textContent = "⚠️ Sync Error";
+      console.error("TripOS Sync Error:", err);
+    }
+  }
+
+  function schedulePush() {
+    if (!currentUser || isApplyingRemote) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushLocalToCloud, 600);
+  }
+
+  // Intercept localStorage writes so every TripOS edit syncs automatically
+  const origSetItem = Storage.prototype.setItem;
+  const origRemoveItem = Storage.prototype.removeItem;
+  Storage.prototype.setItem = function (k, v) {
+    origSetItem.call(this, k, v);
+    if (this === localStorage && !isIgnoredKey(k)) schedulePush();
+  };
+  Storage.prototype.removeItem = function (k) {
+    origRemoveItem.call(this, k);
+    if (this === localStorage && !isIgnoredKey(k)) schedulePush();
+  };
+
+  // Auth form handler
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errBox.style.display = "none";
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Signing in...";
+    try {
+      const email = document.getElementById("tripos-email").value.trim();
+      const pass = document.getElementById("tripos-pass").value;
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (err) {
+      errBox.textContent = "Invalid email or password. Please try again.";
+      errBox.style.display = "block";
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Unlock & Sync";
+    }
+  });
+
+  logoutBtn.addEventListener("click", () => signOut(auth));
+
+  // Listen to auth state & start live sync
+  onAuthStateChanged(auth, (user) => {
+    currentUser = user;
+    if (unsubscribeDb) { unsubscribeDb(); unsubscribeDb = null; }
+
+    if (!user) {
+      overlay.style.display = "flex";
+      pill.style.display = "none";
+      return;
+    }
+
+    overlay.style.display = "none";
+    pill.style.display = "flex";
+    statusEl.textContent = "🔄 Connecting...";
+
+    unsubscribeDb = onValue(ref(db, SYNC_NODE), (snap) => {
+      const cloud = snap.val();
+      const localStr = getLocalSnapshotString();
+      const localTs = Number(localStorage.getItem(TS_KEY) || "0");
+
+      if (!cloud || !cloud.data) {
+        // First-time sync: upload existing laptop data to cloud
+        if (localStr !== "{}") {
+          pushLocalToCloud();
+        } else {
+          statusEl.textContent = "☁️ Cloud Synced";
+        }
+        return;
+      }
+
+      if (cloud.clientId === CLIENT_ID) {
+        statusEl.textContent = "☁️ Cloud Synced";
+        return;
+      }
+
+      if (cloud.data !== localStr) {
+        if (cloud.updatedAt >= localTs || localStr === "{}") {
+          applyRemoteSnapshot(cloud.data, cloud.updatedAt);
+          statusEl.textContent = "☁️ Updated — Reloading...";
+          setTimeout(() => window.location.reload(), 300);
+        } else {
+          // Local edits are newer (e.g., edited while offline)
+          pushLocalToCloud();
+        }
+      } else {
+        origSetItem.call(localStorage, TS_KEY, String(cloud.updatedAt));
+        statusEl.textContent = "☁️ Cloud Synced";
+      }
+    }, (err) => {
+      statusEl.textContent = "🔒 Access Denied";
+      console.error("Firebase Read Error:", err);
+    });
+  });
+</script>
+<!-- ================= END FIREBASE SYNC MODULE ================= -->
 </body>
 </html>
