@@ -1914,21 +1914,7 @@
 
        // --- STATE LOAD & SAVE (FIREBASE CLOUD SYNC) ---
         async function loadState() {
-            try {
-                // 1. Fetch from Firebase Cloud Notebook
-                const response = await fetch('https://trip-planner-os-default-rtdb.firebaseio.com/appState.json');
-                const cloudData = await response.json();
-
-                if (cloudData && Array.isArray(cloudData.trips) && cloudData.trips.length > 0) {
-                    appState = migrateTripState(cloudData);
-                    if (!Array.isArray(appState.masterContacts)) appState.masterContacts = [];
-                    syncCurrentMembersToMasterContacts();
-                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) { if (e.name === 'QuotaExceededError') showToast('⚠️ Storage full — export your data.', 'error'); } // Keep local backup
-                    return;
-                }
-            } catch (e) {
-                console.warn('Cloud sync failed, checking local backup.', e);
-            }
+            
 
             // 2. Fallback to Local Storage if Cloud is empty or offline
             try {
@@ -1959,15 +1945,7 @@
                 if (e?.name === 'QuotaExceededError') showToast('⚠️ Storage full — export your data.', 'error');
                 else showToast('Could not save locally. Export a backup.', 'error');
             }
-            try {
-                const response = await fetch('https://trip-planner-os-default-rtdb.firebaseio.com/appState.json', {
-                    method: 'PUT', body: stateStr, headers: { 'Content-Type': 'application/json' }
-                });
-                if (!response.ok) throw new Error(`Firebase HTTP ${response.status}`);
-            } catch (e) {
-                console.warn('Cloud sync failed:', e);
-                showToast('Cloud sync unavailable; local copy retained if storage permits.', 'error');
-            }
+
         }
 
         function syncCurrentMembersToMasterContacts() {
@@ -5584,9 +5562,14 @@
 
       if (cloud.data !== localStr) {
         if (cloud.updatedAt >= localTs || localStr === "{}") {
-          applyRemoteSnapshot(cloud.data, cloud.updatedAt);
-          statusEl.textContent = "☁️ Updated — Reloading...";
-          setTimeout(() => window.location.reload(), 300);
+      applyRemoteSnapshot(cloud.data, cloud.updatedAt);
+      statusEl.textContent = "☁️ Cloud Synced";
+      if (typeof loadState === "function" && typeof renderApp === "function") {
+        loadState().then(() => {
+          applyTheme();
+          renderApp();
+        });
+      }
         } else {
           // Local edits are newer (e.g., edited while offline)
           pushLocalToCloud();
